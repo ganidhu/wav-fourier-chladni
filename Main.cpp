@@ -197,11 +197,15 @@ void writeDataToCSVFile(const vector<complex<double>>& out, const string fileNam
 }
 
 int main(int argc,const char** argv){
-	cin.tie(0);
-    vector<complex<double>> output = getDataFromWav("humb.wav");       
-    fft(output);
+    cin.tie(0);
+    try{
+        vector<complex<double>> output = getDataFromWav("humb.wav");
+        fft(output);
+        writeDataToCSVFile(output);
+    }catch(const exception& error){
+        cerr << "Error: " << error.what() << endl;
+        return 1;
+    }
 
-    writeDataToCSVFile(output);
-
-	return 0;
+    return 0;
 }
