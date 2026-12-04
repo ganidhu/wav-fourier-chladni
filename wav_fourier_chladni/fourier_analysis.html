@@ -403,10 +403,10 @@
             magData.push(mag);
         }
 
+        // Theme and colors configuration
         const wavePoints = timeData.map((time, index) => ({ x: time, y: waveData[index] }));
         const spectrumPoints = freqData.map((freq, index) => ({ x: freq, y: magData[index] }));
 
-        // Theme and colors configuration
         const analysisMeta = typeof reportMeta === 'undefined' ? {
             sourceName: 'input_audio.wav', peakFrequency: 452.4, duration: 1.01,
             sampleRate: 44100, totalSamples: 44544,
