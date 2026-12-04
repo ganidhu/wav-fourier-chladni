@@ -359,6 +359,21 @@ def get_open_file_path_mac():
         pass
     return None
 
+def unescape_posix_shell_path(path):
+    """Undo common shell escaping produced when files are dragged into a terminal."""
+    escapable = set(' \\\'"()[]{}&;<>|$?*')
+    output = []
+    i = 0
+    while i < len(path):
+        if path[i] == "\\" and i + 1 < len(path) and path[i + 1] in escapable:
+            output.append(path[i + 1])
+            i += 2
+        else:
+            output.append(path[i])
+            i += 1
+    return "".join(output)
+
+
 def get_import_wav_path():
     """Resolves path for an input WAV file using macOS picker or console prompt."""
     os_name = platform.system()
@@ -492,7 +507,6 @@ def export_html_assets(dest_dir, audio_data=None, peaks=None, active_modes=None,
         try:
             if filename.endswith(".html"):
                 text = Path(src).read_text(encoding="utf-8")
-                text = text.replace("input_audio.wav", safe_source_name)
                 if source_path:
                     try:
                         text = text.replace(
@@ -501,6 +515,7 @@ def export_html_assets(dest_dir, audio_data=None, peaks=None, active_modes=None,
                         )
                     except Exception:
                         pass
+                text = text.replace("input_audio.wav", safe_source_name)
 
                 if filename == "chladni_simulator.html":
                     modes_json = _json_for_script([
@@ -586,7 +601,13 @@ def run_pipeline():
         if action == '1':
             downloads = Path.home() / "Downloads"
             downloads.mkdir(parents=True, exist_ok=True)
-            wav_path = str(downloads / "wav_fourier_chladni_recording.wav")
+            stamp = time.strftime("%Y%m%d_%H%M%S")
+            candidate = downloads / f"wav_fourier_chladni_recording_{stamp}.wav"
+            counter = 1
+            while candidate.exists():
+                counter += 1
+                candidate = downloads / f"wav_fourier_chladni_recording_{stamp}_{counter}.wav"
+            wav_path = str(candidate)
             success = record_audio(wav_path)
             if not success:
                 print(f"\n  {RED}Recording failed. Check settings and retry.{RESET}")
