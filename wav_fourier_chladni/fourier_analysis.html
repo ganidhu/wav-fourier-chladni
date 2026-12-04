@@ -403,6 +403,7 @@
             magData.push(mag);
         }
 
+        // Theme and colors configuration
         const analysisMeta = typeof reportMeta === 'undefined' ? {
             sourceName: 'input_audio.wav', peakFrequency: 452.4, duration: 1.01,
             sampleRate: 44100, totalSamples: 44544,
@@ -461,7 +462,6 @@
         }
         updateAnalysisText();
 
-        // Theme and colors configuration
         let isDark = false;
         function getChartColors() {
             const style = getComputedStyle(document.body);
