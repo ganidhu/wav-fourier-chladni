@@ -12,6 +12,7 @@ import json
 import html
 import re
 import webbrowser
+import tempfile
 from pathlib import Path
 
 # ANSI color codes
@@ -121,8 +122,8 @@ def compute_fft_peaks(samples, sample_rate, max_peaks=5):
     for i in range(min_bin, len(magnitudes) - 1):
         mag = magnitudes[i]
         if mag >= magnitudes[i - 1] and mag > magnitudes[i + 1]:
-            # FFT bin index in `magnitudes` is i because index zero was dropped.
-            fft_bin = i
+            # `magnitudes` omits FFT bin zero, so list index i is FFT bin i + 1.
+            fft_bin = i + 1
             local_peaks.append((mag, fft_bin))
 
     local_peaks.sort(reverse=True)
@@ -132,6 +133,8 @@ def compute_fft_peaks(samples, sample_rate, max_peaks=5):
         # Ignore close sidelobes of an already selected stronger peak.
         if any(abs(frequency - existing[0]) < max(8.0, bin_hz * 3) for existing in peaks):
             continue
+        if mag / local_peaks[0][0] < 0.01:
+            break
         peaks.append((frequency, float(mag)))
         if len(peaks) >= max_peaks:
             break
@@ -660,8 +663,15 @@ def run_pipeline():
                     print(f"\n  {RED}Error: Failed to find visualizer source files to export.{RESET}")
                 print()
             elif sub_action == '3':
-                script_dir = os.path.dirname(os.path.abspath(__file__))
-                html_path = os.path.join(script_dir, "chladni_simulator.html")
+                export_dir = tempfile.mkdtemp(prefix="wav-fourier-chladni-")
+                export_html_assets(
+                    export_dir,
+                    audio_data=audio_data,
+                    peaks=peaks,
+                    active_modes=active_modes,
+                    source_path=wav_path,
+                )
+                html_path = os.path.join(export_dir, "chladni_simulator.html")
                 opened = webbrowser.open(Path(html_path).resolve().as_uri())
                 if opened:
                     print(f"\n  {GREEN}Opened Chladni Simulator dashboard in default browser!{RESET}\n")
