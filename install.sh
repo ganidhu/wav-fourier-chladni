@@ -62,7 +62,7 @@ if [ "$HAS_REC" = false ]; then
     choice=""
     if [ -r /dev/tty ] && [ -w /dev/tty ]; then
         # curl | bash consumes stdin with the script itself, so prompt the tty.
-        read -p "  Do you want to install them now for live audio recording? (y/N): " choice </dev/tty
+        read -p "  Do you want to install them now for live audio recording? (y/N): " choice </dev/tty || choice=""
     else
         echo "  No interactive terminal available; skipping optional recording tools."
     fi
