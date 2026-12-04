@@ -439,7 +439,10 @@ def export_svg(filename, active_modes=None):
 def export_html_assets(dest_dir, audio_data=None, peaks=None, active_modes=None, source_path=None):
     """Export dashboards with the measured audio data embedded in them."""
     source_dir = os.path.dirname(os.path.abspath(__file__))
-    files_to_copy = ["chladni_simulator.html", "fourier_analysis.html", "fourier_transform_analysis.md", "chart.umd.min.js"]
+    files_to_copy = [
+        "chladni_simulator.html", "fourier_analysis.html", "fourier_transform_analysis.md",
+        "chart.umd.min.js", "tailwind-3.4.17.js", "lucide-1.87.0.min.js",
+    ]
 
     os.makedirs(dest_dir, exist_ok=True)
     copied = []
