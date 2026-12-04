@@ -154,14 +154,47 @@ def compute_spectrum(samples, sample_rate, max_points=800):
     _fft_inplace(values)
 
     half = fft_size // 2
-    step = max(1, half // max_points)
-    bins = list(range(1, half, step))
-    mags = [abs(values[i]) for i in bins]
-    peak = max(mags, default=0.0) or 1.0
+    useful_bins = half - 1
+    if useful_bins <= 0:
+        return [], []
+    point_count = min(max_points, useful_bins)
+    peak = max(abs(values[i]) for i in range(1, half)) or 1.0
     bin_hz = sample_rate / fft_size
-    freqs = [round(i * bin_hz, 2) for i in bins]
-    normalized = [round(m / peak, 5) for m in mags]
+    freqs = []
+    normalized = []
+
+    # Preserve the largest bin in each display bucket. Plain striding can skip
+    # a narrow spectral peak entirely and then normalize the chart to noise.
+    for point in range(point_count):
+        start = 1 + (point * useful_bins) // point_count
+        end = 1 + ((point + 1) * useful_bins) // point_count
+        end = min(half, max(start + 1, end))
+        best_bin = max(range(start, end), key=lambda i: abs(values[i]))
+        freqs.append(round(best_bin * bin_hz, 2))
+        normalized.append(round(abs(values[best_bin]) / peak, 5))
     return freqs, normalized
+
+
+def downsample_waveform(samples, sample_rate, max_points=1500):
+    """Downsample a waveform using per-bucket extrema instead of phase aliases."""
+    if len(samples) <= max_points:
+        return [round(i / sample_rate, 5) for i in range(len(samples))], [round(v, 5) for v in samples]
+
+    bucket_count = max(1, min(len(samples), max_points // 2))
+    bucket_size = math.ceil(len(samples) / bucket_count)
+    times = []
+    waveform = []
+    for start in range(0, len(samples), bucket_size):
+        chunk = samples[start:start + bucket_size]
+        if not chunk:
+            continue
+        min_index = min(range(len(chunk)), key=lambda i: chunk[i])
+        max_index = max(range(len(chunk)), key=lambda i: chunk[i])
+        extrema = sorted({min_index, max_index})
+        for index in extrema:
+            times.append(round((start + index) / sample_rate, 5))
+            waveform.append(round(chunk[index], 5))
+    return times, waveform
 
 
 def _json_for_script(value):
@@ -484,9 +517,7 @@ def export_html_assets(dest_dir, audio_data=None, peaks=None, active_modes=None,
                 if filename == "fourier_analysis.html" and audio_data:
                     samples = audio_data["samples"]
                     sample_rate = audio_data["framerate"]
-                    stride = max(1, len(samples) // 1500)
-                    waveform = [round(v, 5) for v in samples[::stride][:1500]]
-                    times = [round((i * stride) / sample_rate, 5) for i in range(len(waveform))]
+                    times, waveform = downsample_waveform(samples, sample_rate)
                     freqs, mags = compute_spectrum(samples, sample_rate)
                     report = {
                         "sourceName": source_name,
