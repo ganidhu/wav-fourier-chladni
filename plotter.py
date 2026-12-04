@@ -6,8 +6,8 @@ import math
 def complexPlot(dataF):
     fig, ax = plt.subplots()
 
-    xf = df.x
-    yf = df.y
+    xf = dataF.x
+    yf = dataF.y
 
     ax.plot(xf,yf)
     plt.grid()
@@ -19,14 +19,14 @@ def complexPlot(dataF):
 def magPlot(dataF):
     fig, ax = plt.subplots()
 
-    xf = np.linspace(0,500,32)
-    yf = np.sqrt(df.x**2 + df.y**2)
+    yf = np.sqrt(dataF.x**2 + dataF.y**2)
+    xf = np.linspace(0, 500, len(yf))
 
     ax.plot(xf,yf)
     plt.grid()
     plt.xlabel("Freq")
     plt.ylabel("Magnitude")
-    plt.savefig("plotComplex.png")
+    plt.savefig("plot.png")
     plt.show()
 
 

@@ -8,6 +8,12 @@ import platform
 import subprocess
 import shutil
 import time
+import json
+import html
+import re
+import webbrowser
+import tempfile
+from pathlib import Path
 
 # ANSI color codes
 CLEAR = "\033[2J\033[H"
@@ -61,30 +67,172 @@ def load_wav(filepath):
     except:
         return None
 
-def compute_fft_peaks(samples, sample_rate):
-    """Fast estimation of dominant peaks from the audio signal."""
-    N = len(samples)
-    if N > 2000:
-        step = N // 2000
-        samples = samples[::step]
-        N = len(samples)
+def _fft_inplace(values):
+    """In-place iterative radix-2 FFT using only the standard library."""
+    n = len(values)
+    j = 0
+    for i in range(1, n):
+        bit = n >> 1
+        while j & bit:
+            j ^= bit
+            bit >>= 1
+        j |= bit
+        if i < j:
+            values[i], values[j] = values[j], values[i]
 
-    test_freqs = [43.6, 121.8, 227.7, 340.6, 452.4]
+    length = 2
+    while length <= n:
+        angle = -2.0 * math.pi / length
+        root = complex(math.cos(angle), math.sin(angle))
+        half = length // 2
+        for start in range(0, n, length):
+            twiddle = 1 + 0j
+            for offset in range(start, start + half):
+                even = values[offset]
+                odd = values[offset + half] * twiddle
+                values[offset] = even + odd
+                values[offset + half] = even - odd
+                twiddle *= root
+        length *= 2
+
+
+def compute_fft_peaks(samples, sample_rate, max_peaks=5):
+    """Return dominant arbitrary-frequency peaks as (frequency, magnitude)."""
+    if not samples or sample_rate <= 0:
+        return []
+
+    # Frequency resolution matters more than analyzing minutes of audio. The
+    # first 65,536 samples already give sub-Hz resolution at common rates.
+    window_size = min(len(samples), 65536)
+    fft_size = 1 << (window_size - 1).bit_length()
+    hann = [0.5 - 0.5 * math.cos((2.0 * math.pi * i) / max(1, window_size - 1))
+            for i in range(window_size)]
+    values = [samples[i] * hann[i] for i in range(window_size)]
+    values.extend([0.0] * (fft_size - window_size))
+    _fft_inplace(values)
+
+    half = fft_size // 2
+    magnitudes = [abs(values[i]) for i in range(1, half)]
+    if not magnitudes or max(magnitudes) == 0:
+        return []
+
+    bin_hz = sample_rate / fft_size
+    min_bin = max(1, int(20.0 / bin_hz))
+    local_peaks = []
+    for i in range(min_bin, len(magnitudes) - 1):
+        mag = magnitudes[i]
+        if mag >= magnitudes[i - 1] and mag > magnitudes[i + 1]:
+            # `magnitudes` omits FFT bin zero, so list index i is FFT bin i + 1.
+            fft_bin = i + 1
+            local_peaks.append((mag, fft_bin))
+
+    local_peaks.sort(reverse=True)
     peaks = []
-    
-    for target_freq in test_freqs:
-        k = (target_freq * N) / sample_rate
-        real = 0.0
-        imag = 0.0
-        for n, x in enumerate(samples):
-            angle = (2 * math.pi * k * n) / N
-            real += x * math.cos(angle)
-            imag -= x * math.sin(angle)
-        mag = math.sqrt(real * real + imag * imag)
-        peaks.append((target_freq, mag))
-    
-    peaks.sort(key=lambda x: x[1], reverse=True)
+    for mag, fft_bin in local_peaks:
+        frequency = fft_bin * bin_hz
+        # Ignore close sidelobes of an already selected stronger peak.
+        if any(abs(frequency - existing[0]) < max(8.0, bin_hz * 3) for existing in peaks):
+            continue
+        if mag / local_peaks[0][0] < 0.01:
+            break
+        peaks.append((frequency, float(mag)))
+        if len(peaks) >= max_peaks:
+            break
     return peaks
+
+
+def compute_spectrum(samples, sample_rate, max_points=800):
+    """Return normalized (frequencies, magnitudes) for dashboard rendering."""
+    if not samples or sample_rate <= 0:
+        return [], []
+    window_size = min(len(samples), 65536)
+    fft_size = 1 << (window_size - 1).bit_length()
+    hann = [0.5 - 0.5 * math.cos((2.0 * math.pi * i) / max(1, window_size - 1))
+            for i in range(window_size)]
+    values = [samples[i] * hann[i] for i in range(window_size)]
+    values.extend([0.0] * (fft_size - window_size))
+    _fft_inplace(values)
+
+    half = fft_size // 2
+    useful_bins = half - 1
+    if useful_bins <= 0:
+        return [], []
+    point_count = min(max_points, useful_bins)
+    peak = max(abs(values[i]) for i in range(1, half)) or 1.0
+    bin_hz = sample_rate / fft_size
+    freqs = []
+    normalized = []
+
+    # Preserve the largest bin in each display bucket. Plain striding can skip
+    # a narrow spectral peak entirely and then normalize the chart to noise.
+    for point in range(point_count):
+        start = 1 + (point * useful_bins) // point_count
+        end = 1 + ((point + 1) * useful_bins) // point_count
+        end = min(half, max(start + 1, end))
+        best_bin = max(range(start, end), key=lambda i: abs(values[i]))
+        freqs.append(round(best_bin * bin_hz, 2))
+        normalized.append(round(abs(values[best_bin]) / peak, 5))
+    return freqs, normalized
+
+
+def downsample_waveform(samples, sample_rate, max_points=1500):
+    """Downsample a waveform using per-bucket extrema instead of phase aliases."""
+    if len(samples) <= max_points:
+        return [round(i / sample_rate, 5) for i in range(len(samples))], [round(v, 5) for v in samples]
+
+    bucket_count = max(1, min(len(samples), max_points // 2))
+    bucket_size = math.ceil(len(samples) / bucket_count)
+    times = []
+    waveform = []
+    for start in range(0, len(samples), bucket_size):
+        chunk = samples[start:start + bucket_size]
+        if not chunk:
+            continue
+        min_index = min(range(len(chunk)), key=lambda i: chunk[i])
+        max_index = max(range(len(chunk)), key=lambda i: chunk[i])
+        extrema = sorted({min_index, max_index})
+        for index in extrema:
+            times.append(round((start + index) / sample_rate, 5))
+            waveform.append(round(chunk[index], 5))
+    return times, waveform
+
+
+def _json_for_script(value):
+    return json.dumps(value, separators=(",", ":")).replace("</", "<\\/")
+
+
+def mode_for_frequency(frequency):
+    """Map a frequency to the nearest square-plate mode used by this model."""
+    # The original presets imply approximately 8.8 Hz per n²+m² eigenvalue.
+    target = max(2.0, frequency / 8.8)
+    best = None
+    for n in range(1, 13):
+        for m in range(1, n + 1):
+            eigenvalue = n * n + m * m
+            error = abs(eigenvalue - target)
+            score = (error, n + m, n, m)
+            if best is None or score < best[0]:
+                best = (score, n, m)
+    _, n, m = best
+    return n, m
+
+
+def modes_from_peaks(peaks):
+    """Build weighted Chladni modes from measured frequency peaks."""
+    if not peaks:
+        return []
+    strongest = max(mag for _, mag in peaks) or 1.0
+    modes = []
+    seen = set()
+    for frequency, magnitude in peaks:
+        n, m = mode_for_frequency(frequency)
+        key = (n, m)
+        weight = max(0.05, min(1.0, magnitude / strongest))
+        if key in seen:
+            continue
+        seen.add(key)
+        modes.append({"n": n, "m": m, "w": weight, "freq": frequency})
+    return modes
 
 def get_chladni_amp(x, y, active_modes, symmetry_b=1):
     total_amp = 0
@@ -211,6 +359,21 @@ def get_open_file_path_mac():
         pass
     return None
 
+def unescape_posix_shell_path(path):
+    """Undo common shell escaping produced when files are dragged into a terminal."""
+    escapable = set(' \\\'"()[]{}&;<>|$?*')
+    output = []
+    i = 0
+    while i < len(path):
+        if path[i] == "\\" and i + 1 < len(path) and path[i + 1] in escapable:
+            output.append(path[i + 1])
+            i += 2
+        else:
+            output.append(path[i])
+            i += 1
+    return "".join(output)
+
+
 def get_import_wav_path():
     """Resolves path for an input WAV file using macOS picker or console prompt."""
     os_name = platform.system()
@@ -219,7 +382,9 @@ def get_import_wav_path():
         if path:
             return path
     # Fallback to terminal input
-    path = input("\n  Enter absolute WAV path: ").strip().replace("\\ ", " ").replace("\\", "")
+    path = input("\n  Enter absolute WAV path: ").strip().strip('"').strip("'")
+    if os.name != "nt":
+        path = path.replace("\\ ", " ")
     return path
 
 def get_export_directory():
@@ -278,6 +443,10 @@ def get_save_file_path_terminal(default_name):
             
         try:
             os.makedirs(parent_dir, exist_ok=True)
+            if os.path.exists(path):
+                answer = input(f"  {YELLOW}File exists. Overwrite it? [y/N]:{RESET} ").strip().lower()
+                if answer not in ("y", "yes"):
+                    continue
             with open(path, 'a'):
                 pass
             return path
@@ -294,8 +463,9 @@ def get_svg_export_path():
             return path
     return get_save_file_path_terminal(default_name)
 
-def export_svg(filename):
+def export_svg(filename, active_modes=None):
     """Exports the current Chladni particles to a standalone SVG file."""
+    active_modes = active_modes if active_modes is not None else DEFAULT_MODES
     svg = f'<?xml version="1.0" encoding="UTF-8" standalone="no"?>\n'
     svg += '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" style="background:#0c0c0e;">\n'
     
@@ -304,7 +474,7 @@ def export_svg(filename):
         y = 2.0 * (r / (steps - 1)) - 1.0
         for c in range(steps):
             x = 2.0 * (c / (steps - 1)) - 1.0
-            amp = get_chladni_amp(x, y, DEFAULT_MODES, 1)
+            amp = get_chladni_amp(x, y, active_modes, 1)
             if abs(amp) < 0.15:
                 px = (x + 1.0) * 0.5 * 512
                 py = (y + 1.0) * 0.5 * 512
@@ -314,24 +484,88 @@ def export_svg(filename):
     with open(filename, "w") as f:
         f.write(svg)
 
-def export_html_assets(dest_dir):
-    """Copies HTML templates into the destination directory."""
+def export_html_assets(dest_dir, audio_data=None, peaks=None, active_modes=None, source_path=None):
+    """Export dashboards with the measured audio data embedded in them."""
     source_dir = os.path.dirname(os.path.abspath(__file__))
-    files_to_copy = ["chladni_simulator.html", "fourier_analysis.html", "fourier_transform_analysis.md"]
-    
+    files_to_copy = [
+        "chladni_simulator.html", "fourier_analysis.html", "fourier_transform_analysis.md",
+        "chart.umd.min.js", "tailwind-3.4.17.js", "lucide-1.87.0.min.js",
+    ]
+
     os.makedirs(dest_dir, exist_ok=True)
     copied = []
-    
+    source_name = os.path.basename(source_path or "input_audio.wav")
+    safe_source_name = html.escape(source_name)
+    peaks = peaks or []
+    active_modes = active_modes or []
+
     for filename in files_to_copy:
         src = os.path.join(source_dir, filename)
         dst = os.path.join(dest_dir, filename)
-        if os.path.exists(src):
-            try:
+        if not os.path.exists(src):
+            continue
+        try:
+            if filename.endswith(".html"):
+                text = Path(src).read_text(encoding="utf-8")
+                if source_path:
+                    try:
+                        text = text.replace(
+                            "file:///Users/ganidhu/Downloads/input_audio.wav",
+                            Path(source_path).resolve().as_uri(),
+                        )
+                    except Exception:
+                        pass
+                text = text.replace("input_audio.wav", safe_source_name)
+
+                if filename == "chladni_simulator.html":
+                    modes_json = _json_for_script([
+                        {"n": mode["n"], "m": mode["m"], "weight": mode["w"], "freq": round(mode["freq"], 2)}
+                        for mode in active_modes
+                    ])
+                    text, count = re.subn(
+                        r"const modes = \[[\s\S]*?\];",
+                        "const modes = " + modes_json + ";",
+                        text,
+                        count=1,
+                    )
+
+                if filename == "fourier_analysis.html" and audio_data:
+                    samples = audio_data["samples"]
+                    sample_rate = audio_data["framerate"]
+                    times, waveform = downsample_waveform(samples, sample_rate)
+                    freqs, mags = compute_spectrum(samples, sample_rate)
+                    report = {
+                        "sourceName": source_name,
+                        "peakFrequency": round(peaks[0][0], 1) if peaks else 0.0,
+                        "duration": round(audio_data["duration"], 2),
+                        "sampleRate": sample_rate,
+                        "totalSamples": len(samples),
+                        "peaks": [
+                            {"freq": round(freq, 1), "magnitude": round(mag, 3)}
+                            for freq, mag in peaks
+                        ],
+                    }
+                    data_js = (
+                        "        // Measured audio data embedded by wav-fourier-chladni\n"
+                        f"        const timeData = {_json_for_script(times)};\n"
+                        f"        const waveData = {_json_for_script(waveform)};\n"
+                        f"        const freqData = {_json_for_script(freqs)};\n"
+                        f"        const magData = {_json_for_script(mags)};\n"
+                        f"        const reportMeta = {_json_for_script(report)};\n\n"
+                    )
+                    start_marker = "        // Data arrays"
+                    end_marker = "        // Theme and colors configuration"
+                    start = text.index(start_marker)
+                    end = text.index(end_marker, start)
+                    text = text[:start] + data_js + text[end:]
+
+                Path(dst).write_text(text, encoding="utf-8")
+            else:
                 shutil.copy2(src, dst)
-                copied.append(filename)
-            except:
-                pass
-            
+            copied.append(filename)
+        except Exception:
+            pass
+
     return copied
 
 def animate_loader(stage_name, frames, loops=3, delay_per_frame=0.1):
@@ -365,7 +599,15 @@ def run_pipeline():
         wav_path = ""
         audio_data = None
         if action == '1':
-            wav_path = "/Users/ganidhu/Downloads/voca_recorded_logo.wav"
+            downloads = Path.home() / "Downloads"
+            downloads.mkdir(parents=True, exist_ok=True)
+            stamp = time.strftime("%Y%m%d_%H%M%S")
+            candidate = downloads / f"wav_fourier_chladni_recording_{stamp}.wav"
+            counter = 1
+            while candidate.exists():
+                counter += 1
+                candidate = downloads / f"wav_fourier_chladni_recording_{stamp}_{counter}.wav"
+            wav_path = str(candidate)
             success = record_audio(wav_path)
             if not success:
                 print(f"\n  {RED}Recording failed. Check settings and retry.{RESET}")
@@ -410,16 +652,20 @@ def run_pipeline():
         peaks = compute_fft_peaks(audio_data["samples"], audio_data["framerate"])
         print(f"\r  Processing frequencies... {GREEN}Success!{RESET}                     ")
         print(f"\n    Duration: {audio_data['duration']:.2f} seconds")
-        print(f"    Peak Freq: {BOLD}{peaks[0][0]:.1f} Hz{RESET} (~A4)")
-        print(f"    Sub-octave: {peaks[2][0]:.1f} Hz")
-        print(f"    Sub-bass: {peaks[1][0]:.1f} Hz")
+        if peaks:
+            print(f"    Peak Freq: {BOLD}{peaks[0][0]:.1f} Hz{RESET}")
+            for idx, (freq, _) in enumerate(peaks[1:3], start=2):
+                print(f"    Peak {idx}: {freq:.1f} Hz")
+        else:
+            print(f"    {YELLOW}No dominant frequency peaks detected.{RESET}")
         print()
         
         # STEP 3: PATTERN DISPLAY & ACTIONS
         print(f"  {BOLD}{CYAN}STEP 3 of 3{RESET} ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
         print("  Your Chladni resonant pattern signature is ready :)\n")
         
-        ascii_art = render_ascii_chladni(DEFAULT_MODES)
+        active_modes = modes_from_peaks(peaks)
+        ascii_art = render_ascii_chladni(active_modes)
         border = "  +" + "-" * 50 + "+"
         print(border)
         for line in ascii_art.split("\n"):
@@ -439,14 +685,20 @@ def run_pipeline():
             if sub_action == '1':
                 svg_path = get_svg_export_path()
                 if svg_path:
-                    export_svg(svg_path)
+                    export_svg(svg_path, active_modes)
                     print(f"\n  {GREEN}Vector SVG exported successfully to:{RESET}")
                     print(f"  {YELLOW}{svg_path}{RESET}\n")
                 else:
                     print(f"\n  {RED}Export cancelled.{RESET}\n")
             elif sub_action == '2':
                 dest = get_export_directory()
-                copied_files = export_html_assets(dest)
+                copied_files = export_html_assets(
+                        dest,
+                        audio_data=audio_data,
+                        peaks=peaks,
+                        active_modes=active_modes,
+                        source_path=wav_path,
+                    )
                 if copied_files:
                     print(f"\n  {GREEN}Successfully exported assets to {dest}:{RESET}")
                     for f in copied_files:
@@ -455,10 +707,20 @@ def run_pipeline():
                     print(f"\n  {RED}Error: Failed to find visualizer source files to export.{RESET}")
                 print()
             elif sub_action == '3':
-                script_dir = os.path.dirname(os.path.abspath(__file__))
-                html_path = os.path.join(script_dir, "chladni_simulator.html")
-                os.system(f"open '{html_path}'")
-                print(f"\n  {GREEN}Opened Chladni Simulator dashboard in default browser!{RESET}\n")
+                export_dir = tempfile.mkdtemp(prefix="wav-fourier-chladni-")
+                export_html_assets(
+                    export_dir,
+                    audio_data=audio_data,
+                    peaks=peaks,
+                    active_modes=active_modes,
+                    source_path=wav_path,
+                )
+                html_path = os.path.join(export_dir, "chladni_simulator.html")
+                opened = webbrowser.open(Path(html_path).resolve().as_uri())
+                if opened:
+                    print(f"\n  {GREEN}Opened Chladni Simulator dashboard in default browser!{RESET}\n")
+                else:
+                    print(f"\n  {RED}Could not open a browser automatically. Open:{RESET} {html_path}\n")
             elif sub_action == '4':
                 break
             elif sub_action == '5':
