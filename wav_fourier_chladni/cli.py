@@ -496,6 +496,7 @@ def export_html_assets(dest_dir, audio_data=None, peaks=None, active_modes=None,
                         "peakFrequency": round(peaks[0][0], 1) if peaks else 0.0,
                         "duration": round(audio_data["duration"], 2),
                         "sampleRate": sample_rate,
+                        "totalSamples": len(samples),
                         "peaks": [
                             {"freq": round(freq, 1), "magnitude": round(mag, 3)}
                             for freq, mag in peaks
@@ -514,12 +515,6 @@ def export_html_assets(dest_dir, audio_data=None, peaks=None, active_modes=None,
                     start = text.index(start_marker)
                     end = text.index(end_marker, start)
                     text = text[:start] + data_js + text[end:]
-
-                    defaults = ["452.4", "43.6", "227.7", "340.6", "121.8"]
-                    for idx, peak in enumerate(peaks[:5]):
-                        text = text.replace(defaults[idx], f"{peak[0]:.1f}")
-                    text = text.replace("1.01 s", f"{audio_data['duration']:.2f} s")
-                    text = text.replace("44100 Hz", f"{sample_rate} Hz")
 
                 Path(dst).write_text(text, encoding="utf-8")
             else:
