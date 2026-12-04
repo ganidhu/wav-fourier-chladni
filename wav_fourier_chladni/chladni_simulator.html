@@ -5,9 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Chladni Plate Simulator - Voca Sound Signature</title>
     <!-- Tailwind CSS -->
-    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.tailwindcss.com/3.4.17" integrity="sha384-igm5BeiBt36UU4gqwWS7imYmelpTsZlQ45FZf+XBn9MuJbn4nQr7yx1yFydocC/K" crossorigin="anonymous"></script>
     <!-- Lucide Icons -->
-    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://unpkg.com/lucide@1.87.0/dist/umd/lucide.min.js" integrity="sha384-hY3gX3jXU9/owpE55el1ZsORvqps6xKatXwyrturAFWmN03fEBs5qN6Bavi4Xpum" crossorigin="anonymous"></script>
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono&display=swap');
         
@@ -267,7 +267,7 @@
 
     <script>
         // Init Lucide
-        lucide.createIcons();
+        window.lucide?.createIcons();
 
         // Canvas & Setup
         const canvas = document.getElementById('plateCanvas');
@@ -450,7 +450,7 @@
                 oscillators = [];
                 isPlaying = false;
                 btn.innerHTML = `<i data-lucide="volume-2" class="h-4 w-4"></i> Play Plate Tone`;
-                lucide.createIcons();
+                window.lucide?.createIcons();
                 showToastMessage("Audio stopped");
                 return;
             }
@@ -495,7 +495,7 @@
 
             isPlaying = true;
             btn.innerHTML = `<i data-lucide="volume-x" class="h-4 w-4"></i> Stop Plate Tone`;
-            lucide.createIcons();
+            window.lucide?.createIcons();
             showToastMessage("Synthesizing resonant chord...");
         });
 

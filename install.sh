@@ -59,7 +59,13 @@ fi
 
 if [ "$HAS_REC" = false ]; then
     echo -e "  ${YELLOW}Note: Optional microphone recording dependencies (sox/ffmpeg) are missing.${RESET}"
-    read -p "  Do you want to install them now for live audio recording? (y/N): " choice
+    choice=""
+    if [ -r /dev/tty ] && [ -w /dev/tty ]; then
+        # curl | bash consumes stdin with the script itself, so prompt the tty.
+        read -p "  Do you want to install them now for live audio recording? (y/N): " choice </dev/tty
+    else
+        echo "  No interactive terminal available; skipping optional recording tools."
+    fi
     case "$choice" in 
         [yY][eE][sS]|[yY]) 
             echo

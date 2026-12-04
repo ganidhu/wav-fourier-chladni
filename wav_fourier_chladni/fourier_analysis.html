@@ -5,11 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Fourier Analysis Dashboard</title>
     <!-- Tailwind CSS (for structure/layout) -->
-    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.tailwindcss.com/3.4.17" integrity="sha384-igm5BeiBt36UU4gqwWS7imYmelpTsZlQ45FZf+XBn9MuJbn4nQr7yx1yFydocC/K" crossorigin="anonymous"></script>
     <!-- Chart.js -->
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="chart.umd.min.js"></script>
     <!-- Lucide Icons -->
-    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://unpkg.com/lucide@1.87.0/dist/umd/lucide.min.js" integrity="sha384-hY3gX3jXU9/owpE55el1ZsORvqps6xKatXwyrturAFWmN03fEBs5qN6Bavi4Xpum" crossorigin="anonymous"></script>
     <style>
         :root {
             --background: 0 0% 100%;
@@ -371,7 +371,7 @@
 
     <script>
         // Init Lucide
-        lucide.createIcons();
+        window.lucide?.createIcons();
 
         // Data arrays (Generates generic dummy visualization data dynamically)
         const timeData = [];
@@ -436,7 +436,7 @@
             toast.className = 'toast';
             toast.innerHTML = `<i data-lucide="check" class="h-4 w-4 text-emerald-400"></i><span>${message}</span>`;
             container.appendChild(toast);
-            lucide.createIcons({ attrs: { class: 'h-4 w-4 text-emerald-400' } });
+            window.lucide?.createIcons({ attrs: { class: 'h-4 w-4 text-emerald-400' } });
             
             // animate in
             setTimeout(() => toast.classList.add('show'), 10);
@@ -450,12 +450,20 @@
 
         // Copy markdown button action
         document.getElementById('copyStats').addEventListener('click', () => {
-            const textToCopy = `### FFT Analysis: input_audio.wav\n- **Peak Frequency**: 452.4 Hz\n- **Duration**: 1.01 s\n- **Sample Rate**: 44100 Hz\n- **Top Frequencies**:\n${
-                [
-                    {'freq': 452.4, 'magnitude': 1018.348}, {'freq': 43.6, 'magnitude': 455.093}, {'freq': 227.7, 'magnitude': 427.534}, {'freq': 340.6, 'magnitude': 418.011}, {'freq': 121.8, 'magnitude': 407.011}
-                ].map((item, idx) => `  ${idx + 1}. ${item.freq} Hz (Mag: ${item.magnitude})\n`).join('')
+            const meta = typeof reportMeta === 'undefined' ? {
+                sourceName: 'input_audio.wav', peakFrequency: 452.4, duration: 1.01,
+                sampleRate: 44100, peaks: [{'freq': 452.4, 'magnitude': 1018.348}]
+            } : reportMeta;
+            const textToCopy = `### FFT Analysis: ${meta.sourceName}
+- **Peak Frequency**: ${meta.peakFrequency} Hz
+- **Duration**: ${meta.duration} s
+- **Sample Rate**: ${meta.sampleRate} Hz
+- **Top Frequencies**:
+${
+                meta.peaks.map((item, idx) => `  ${idx + 1}. ${item.freq} Hz (Mag: ${item.magnitude})
+`).join('')
             }`;
-            
+
             navigator.clipboard.writeText(textToCopy).then(() => {
                 showToast("Report markdown copied!");
             }).catch(() => {

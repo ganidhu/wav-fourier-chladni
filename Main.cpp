@@ -4,6 +4,7 @@
 #include <complex>
 #include <cmath>
 #include <fstream>
+#include <stdexcept>
 using namespace std;
 
 struct WAV_HEADER{
@@ -34,41 +35,72 @@ vector<complex<double>> convertWavDataToComplexVector(vector<int16_t> d){
 }
 
 vector<complex<double>> getDataFromWav(const std::string &file_path){
-    ifstream wav(file_path);
-    struct WAV_HEADER whr;
-
+    ifstream wav(file_path, ios::binary);
     if(!wav.is_open()){
-        throw "File Could Not be Opened!";
-    }
-    
-    // Riff
-    wav.read((char*)&whr.chunkID, sizeof(whr.chunkID)); 
-    wav.read((char*)&whr.chunkSize, sizeof(whr.chunkSize));
-    wav.read((char*)&whr.format, sizeof(whr.format));
-
-    // fmt
-    wav.read((char*)&whr.subchunk1ID, sizeof(whr.subchunk1ID));
-    wav.read((char*)&whr.subchunk1Size, sizeof(whr.subchunk1Size));
-    wav.read((char*)&whr.audioFormat,sizeof(whr.audioFormat));
-    wav.read((char*)&whr.numChannels,sizeof(whr.numChannels));
-    wav.read((char*)&whr.samepleRate,sizeof(whr.samepleRate));
-    wav.read((char*)&whr.byteRate,sizeof(whr.byteRate));
-    wav.read((char*)&whr.blockAlign,sizeof(whr.blockAlign));
-    wav.read((char*)&whr.bitsPerSample,sizeof(whr.bitsPerSample));
-
-    // Data
-    wav.read((char*)&whr.subchunk2ID,sizeof(whr.subchunk2ID));
-    wav.read((char*)&whr.subchunk2Size,sizeof(whr.subchunk2Size));
-
-    vector<int16_t> data(whr.subchunk2Size);
-    
-    for(int i = 0; i < whr.subchunk2Size; i++){
-        wav.read((char*)&data[i],sizeof(data[i]));
+        throw runtime_error("File could not be opened");
     }
 
-    // Read audio data
-    wav.close();
-    
+    char riffId[4] = {};
+    uint32_t riffSize = 0;
+    char waveId[4] = {};
+    wav.read(riffId, 4);
+    wav.read(reinterpret_cast<char*>(&riffSize), 4);
+    wav.read(waveId, 4);
+    if(!wav || string(riffId, 4) != "RIFF" || string(waveId, 4) != "WAVE"){
+        throw runtime_error("Not a RIFF/WAVE file");
+    }
+
+    uint16_t audioFormat = 0;
+    uint16_t numChannels = 0;
+    uint16_t bitsPerSample = 0;
+    vector<int16_t> data;
+
+    while(wav){
+        char chunkId[4] = {};
+        uint32_t chunkSize = 0;
+        wav.read(chunkId, 4);
+        wav.read(reinterpret_cast<char*>(&chunkSize), 4);
+        if(!wav){
+            break;
+        }
+        string id(chunkId, 4);
+        streampos chunkStart = wav.tellg();
+
+        if(id == "fmt "){
+            wav.read(reinterpret_cast<char*>(&audioFormat), 2);
+            wav.read(reinterpret_cast<char*>(&numChannels), 2);
+            wav.seekg(8, ios::cur); // sample rate and byte rate
+            wav.seekg(2, ios::cur); // block align
+            wav.read(reinterpret_cast<char*>(&bitsPerSample), 2);
+        }else if(id == "data"){
+            if(audioFormat != 1 || bitsPerSample != 16){
+                throw runtime_error("Only 16-bit PCM WAV is supported");
+            }
+            size_t sampleCount = chunkSize / 2;
+            data.resize(sampleCount);
+            wav.read(reinterpret_cast<char*>(data.data()), chunkSize);
+        }
+
+        // Chunks are word-aligned and may appear in any order; LIST metadata
+        // before data must be skipped rather than interpreted as samples.
+        wav.clear();
+        wav.seekg(chunkStart + static_cast<streamoff>(chunkSize + (chunkSize & 1)));
+    }
+
+    if(data.empty()){
+        throw runtime_error("No PCM data chunk found");
+    }
+
+    // Analyze the first channel when given multi-channel PCM.
+    if(numChannels > 1){
+        vector<int16_t> mono;
+        mono.reserve(data.size() / numChannels);
+        for(size_t i = 0; i + numChannels <= data.size(); i += numChannels){
+            mono.push_back(data[i]);
+        }
+        data = move(mono);
+    }
+
     return convertWavDataToComplexVector(data);
 }
 
@@ -136,7 +168,7 @@ void fft(vector<complex<double>>& signal){
 }
 
 void plotOutputData(){
-    system("python3 ./plotter.py");
+    cout << "Wrote coords.csv. Run plotter.py explicitly if you want plots." << endl;
 }
 
 void writeDataToCSVFile(const vector<complex<double>>& out, const string fileName = "coords.csv"){

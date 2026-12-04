@@ -29,4 +29,4 @@ where = ["."]
 include = ["wav_fourier_chladni*"]
 
 [tool.setuptools.package-data]
-wav_fourier_chladni = ["*.html", "*.md"]
+wav_fourier_chladni = ["*.html", "*.md", "*.js"]
