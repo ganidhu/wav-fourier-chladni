@@ -332,6 +332,8 @@ def get_import_wav_path():
             return path
     # Fallback to terminal input
     path = input("\n  Enter absolute WAV path: ").strip().strip('"').strip("'")
+    if os.name != "nt":
+        path = path.replace("\\ ", " ")
     return path
 
 def get_export_directory():
