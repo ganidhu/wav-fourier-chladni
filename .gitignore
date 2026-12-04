@@ -1,0 +1,14 @@
+# Ignore audio recordings
+*.wav
+
+# Ignore generated SVG patterns
+*.svg
+voca_chladni_logo.svg
+
+# Python packaging artifacts
+*.egg-info/
+build/
+dist/
+
+# OS files
+.DS_Store
