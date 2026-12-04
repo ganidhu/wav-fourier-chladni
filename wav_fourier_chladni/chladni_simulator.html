@@ -150,61 +150,6 @@
 
                     <!-- Mode Selectors List -->
                     <div class="space-y-4" id="modesContainer">
-                        <!-- Mode 1 -->
-                        <div class="flex items-center justify-between p-3 bg-zinc-900/60 rounded-md border border-zinc-800">
-                            <div class="flex items-center gap-3">
-                                <input type="checkbox" id="mode0" checked class="w-4 h-4 rounded border-zinc-700 bg-zinc-800 text-zinc-200 focus:ring-0">
-                                <div>
-                                    <label for="mode0" class="text-sm font-semibold block cursor-pointer">Peak 1 (452.4 Hz)</label>
-                                    <span class="text-xs text-zinc-500">Mode (6, 4) • Major Harmonic</span>
-                                </div>
-                            </div>
-                            <span class="text-xs font-mono text-emerald-400 font-semibold">Mag: 1.00</span>
-                        </div>
-                        <!-- Mode 2 -->
-                        <div class="flex items-center justify-between p-3 bg-zinc-900/60 rounded-md border border-zinc-800">
-                            <div class="flex items-center gap-3">
-                                <input type="checkbox" id="mode1" checked class="w-4 h-4 rounded border-zinc-700 bg-zinc-800 text-zinc-200 focus:ring-0">
-                                <div>
-                                    <label for="mode1" class="text-sm font-semibold block cursor-pointer">Peak 2 (43.6 Hz)</label>
-                                    <span class="text-xs text-zinc-500">Mode (2, 1) • Sub-bass</span>
-                                </div>
-                            </div>
-                            <span class="text-xs font-mono text-zinc-400 font-semibold">Mag: 0.45</span>
-                        </div>
-                        <!-- Mode 3 -->
-                        <div class="flex items-center justify-between p-3 bg-zinc-900/60 rounded-md border border-zinc-800">
-                            <div class="flex items-center gap-3">
-                                <input type="checkbox" id="mode2" checked class="w-4 h-4 rounded border-zinc-700 bg-zinc-800 text-zinc-200 focus:ring-0">
-                                <div>
-                                    <label for="mode2" class="text-sm font-semibold block cursor-pointer">Peak 3 (227.7 Hz)</label>
-                                    <span class="text-xs text-zinc-500">Mode (4, 3) • Sub-octave</span>
-                                </div>
-                            </div>
-                            <span class="text-xs font-mono text-zinc-400 font-semibold">Mag: 0.42</span>
-                        </div>
-                        <!-- Mode 4 -->
-                        <div class="flex items-center justify-between p-3 bg-zinc-900/60 rounded-md border border-zinc-800">
-                            <div class="flex items-center gap-3">
-                                <input type="checkbox" id="mode3" checked class="w-4 h-4 rounded border-zinc-700 bg-zinc-800 text-zinc-200 focus:ring-0">
-                                <div>
-                                    <label for="mode3" class="text-sm font-semibold block cursor-pointer">Peak 4 (340.6 Hz)</label>
-                                    <span class="text-xs text-zinc-500">Mode (6, 1) • High Harmonic</span>
-                                </div>
-                            </div>
-                            <span class="text-xs font-mono text-zinc-400 font-semibold">Mag: 0.41</span>
-                        </div>
-                        <!-- Mode 5 -->
-                        <div class="flex items-center justify-between p-3 bg-zinc-900/60 rounded-md border border-zinc-800">
-                            <div class="flex items-center gap-3">
-                                <input type="checkbox" id="mode4" checked class="w-4 h-4 rounded border-zinc-700 bg-zinc-800 text-zinc-200 focus:ring-0">
-                                <div>
-                                    <label for="mode4" class="text-sm font-semibold block cursor-pointer">Peak 5 (121.8 Hz)</label>
-                                    <span class="text-xs text-zinc-500">Mode (3, 2) • Mid Harmonic</span>
-                                </div>
-                            </div>
-                            <span class="text-xs font-mono text-zinc-400 font-semibold">Mag: 0.40</span>
-                        </div>
                     </div>
 
                     <!-- Parameter Adjusters -->
@@ -283,6 +228,47 @@
             { n: 6, m: 1, weight: 0.41, freq: 340.6 }, // Peak 4
             { n: 3, m: 2, weight: 0.40, freq: 121.8 }  // Peak 5
         ];
+
+        function renderModeControls() {
+            const container = document.getElementById('modesContainer');
+            if (!modes.length) {
+                container.textContent = 'No dominant frequency peaks were detected in this recording.';
+                container.className = 'space-y-4 text-sm text-zinc-400';
+                return;
+            }
+
+            const rows = modes.map((mode, index) => {
+                const row = document.createElement('div');
+                row.className = 'flex items-center justify-between p-3 bg-zinc-900/60 rounded-md border border-zinc-800';
+
+                const left = document.createElement('div');
+                left.className = 'flex items-center gap-3';
+                const checkbox = document.createElement('input');
+                checkbox.type = 'checkbox';
+                checkbox.id = `mode${index}`;
+                checkbox.checked = true;
+                checkbox.className = 'w-4 h-4 rounded border-zinc-700 bg-zinc-800 text-zinc-200 focus:ring-0';
+
+                const labelWrap = document.createElement('div');
+                const label = document.createElement('label');
+                label.htmlFor = checkbox.id;
+                label.className = 'text-sm font-semibold block cursor-pointer';
+                label.textContent = `Peak ${index + 1} (${mode.freq.toFixed(1)} Hz)`;
+                const detail = document.createElement('span');
+                detail.className = 'text-xs text-zinc-500';
+                detail.textContent = `Mode (${mode.n}, ${mode.m}) • Measured peak`;
+                labelWrap.append(label, detail);
+                left.append(checkbox, labelWrap);
+
+                const mag = document.createElement('span');
+                mag.className = 'text-xs font-mono text-emerald-400 font-semibold';
+                mag.textContent = `Mag: ${mode.weight.toFixed(2)}`;
+                row.append(left, mag);
+                return row;
+            });
+            container.replaceChildren(...rows);
+        }
+        renderModeControls();
 
         // Simulator parameters
         let numParticles = parseInt(document.getElementById('sandCount').value);

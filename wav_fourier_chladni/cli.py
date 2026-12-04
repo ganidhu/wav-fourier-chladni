@@ -477,12 +477,6 @@ def export_html_assets(dest_dir, audio_data=None, peaks=None, active_modes=None,
                         text,
                         count=1,
                     )
-                    defaults = ["452.4", "43.6", "227.7", "340.6", "121.8"]
-                    for idx, mode in enumerate(active_modes[:5], start=1):
-                        text = text.replace(
-                            f"Peak {idx} ({defaults[idx - 1]} Hz)",
-                            f"Peak {idx} ({mode['freq']:.1f} Hz)",
-                        )
 
                 if filename == "fourier_analysis.html" and audio_data:
                     samples = audio_data["samples"]
