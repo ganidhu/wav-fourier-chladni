@@ -39,6 +39,9 @@ vector<complex<double>> getDataFromWav(const std::string &file_path){
     if(!wav.is_open()){
         throw runtime_error("File could not be opened");
     }
+    wav.seekg(0, ios::end);
+    streamoff fileSize = wav.tellg();
+    wav.seekg(0, ios::beg);
 
     char riffId[4] = {};
     uint32_t riffSize = 0;
@@ -76,9 +79,17 @@ vector<complex<double>> getDataFromWav(const std::string &file_path){
             if(audioFormat != 1 || bitsPerSample != 16){
                 throw runtime_error("Only 16-bit PCM WAV is supported");
             }
+            streamoff remaining = fileSize - chunkStart;
+            if(static_cast<streamoff>(chunkSize) > remaining){
+                throw runtime_error("WAV data chunk is truncated");
+            }
             size_t sampleCount = chunkSize / 2;
+            size_t bytesToRead = sampleCount * sizeof(int16_t);
             data.resize(sampleCount);
-            wav.read(reinterpret_cast<char*>(data.data()), chunkSize);
+            wav.read(reinterpret_cast<char*>(data.data()), static_cast<streamsize>(bytesToRead));
+            if(wav.gcount() != static_cast<streamsize>(bytesToRead)){
+                throw runtime_error("WAV data chunk is truncated");
+            }
         }
 
         // Chunks are word-aligned and may appear in any order; LIST metadata
