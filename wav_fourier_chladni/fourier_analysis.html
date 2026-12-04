@@ -403,6 +403,9 @@
             magData.push(mag);
         }
 
+        const wavePoints = timeData.map((time, index) => ({ x: time, y: waveData[index] }));
+        const spectrumPoints = freqData.map((freq, index) => ({ x: freq, y: magData[index] }));
+
         // Theme and colors configuration
         const analysisMeta = typeof reportMeta === 'undefined' ? {
             sourceName: 'input_audio.wav', peakFrequency: 452.4, duration: 1.01,
@@ -532,9 +535,8 @@ ${
         const waveformChart = new Chart(ctxWave, {
             type: 'line',
             data: {
-                labels: timeData,
                 datasets: [{
-                    data: waveData,
+                    data: wavePoints,
                     borderColor: colors.waveLine,
                     backgroundColor: colors.waveFill,
                     borderWidth: 1.5,
@@ -549,10 +551,11 @@ ${
                 plugins: { legend: { display: false } },
                 scales: {
                     x: {
+                        type: 'linear',
                         grid: { color: colors.grid },
                         ticks: {
                             color: colors.text,
-                            callback: function(v, index) { return Number(timeData[index]).toFixed(2) + 's'; },
+                            callback: function(value) { return Number(value).toFixed(2) + 's'; },
                             maxTicksLimit: 8
                         }
                     },
@@ -571,9 +574,8 @@ ${
         const spectrumChart = new Chart(ctxSpec, {
             type: 'line',
             data: {
-                labels: freqData,
                 datasets: [{
-                    data: magData,
+                    data: spectrumPoints,
                     borderColor: colors.specLine,
                     backgroundColor: colors.specFill,
                     borderWidth: 1.5,
@@ -588,11 +590,12 @@ ${
                 plugins: { legend: { display: false } },
                 scales: {
                     x: {
+                        type: 'linear',
                         grid: { color: colors.grid },
                         ticks: {
                             color: colors.text,
-                            callback: function(v, index) {
-                                const f = Number(freqData[index]);
+                            callback: function(value) {
+                                const f = Number(value);
                                 return f >= 1000 ? (f/1000).toFixed(1) + ' kHz' : Math.round(f) + ' Hz';
                             },
                             maxTicksLimit: 12
@@ -616,7 +619,7 @@ ${
             scaleLinearBtn.className = "px-2.5 py-1 rounded bg-background text-foreground font-medium shadow-sm transition";
             scaleLogBtn.className = "px-2.5 py-1 rounded text-muted-foreground hover:text-foreground font-medium transition";
             
-            spectrumChart.options.scales.x.type = 'category';
+            spectrumChart.options.scales.x.type = 'linear';
             spectrumChart.update();
         });
 
@@ -624,11 +627,8 @@ ${
             scaleLogBtn.className = "px-2.5 py-1 rounded bg-background text-foreground font-medium shadow-sm transition";
             scaleLinearBtn.className = "px-2.5 py-1 rounded text-muted-foreground hover:text-foreground font-medium transition";
             
-            // For categories Chart.js logic: let's switch scale spacing or simulate logarithmic view
-            // To properly do a log scale in category axis we could logarithmic-space the indices of category or use numerical scale
-            // Let's configure custom tick ticks on the category axis to look log-spaced.
-            // For a simpler way, we can change x scale distribution to logarithmic, but Chart.js category axis doesn't support 'logarithmic' natively.
-            // Let's use standard log spacing ticks or change scale type
+            spectrumChart.options.scales.x.type = 'logarithmic';
+            spectrumChart.update();
             showToast("Logarithmic scale applied");
         });
 
